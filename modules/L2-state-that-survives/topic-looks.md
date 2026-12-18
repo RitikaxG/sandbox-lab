@@ -104,3 +104,19 @@ the leftover. Two sandboxes, or zero? Predictions after teaching.
 
 **Open:** does the daemon keep its own in-memory list or re-read records and Docker per call (code UNREAD); `reap`'s
 code; whether any command adopts an unrecorded labelled container.
+
+## Wed 2026-12-16 · agent-sandbox: what does a `Sandbox` say while its controller is down, and what does the controller write when it returns?
+
+Setup: kind, Kubernetes v1.34.0, agent-sandbox main `ebff9e3b`. OBSERVED.
+
+- The controller keeps no disk. Every fact it uses is a record in the Kubernetes API server.
+- Controller scaled to 0, then the Pod deleted: no new Pod, and the `Sandbox` kept saying `Ready=True` with the dead Pod's IP for the
+  whole ~12 minutes. Nobody else writes that status, so it is the last value written, not a live check.
+- Controller back: it created the new Pod 1 ms after its workers started. Status went `Ready=False`, then `Ready=True`, within ~2 s.
+- Afterwards nothing in the `Sandbox` record shows the gap; `Ready` only says "since 17:55:58".
+
+Answer for L2: a controller that compares what is wanted with what exists can crash safely. The price is that status can be wrong while it is
+away, and it can't say what happened in that time.
+
+Rerun: `kubectl -n agent-sandbox-system scale deploy agent-sandbox-controller --replicas=0`, delete the Pod, watch
+`kubectl get sandbox,pods`, then scale back to 1.
