@@ -89,4 +89,16 @@ func (d *DockerCLI) Delete(ctx context.Context, runtimeID string) error {
 	return nil
 }
 
+func (d *DockerCLI) Find(ctx context.Context, sandboxID string) (string, string, bool, error) {
+	out, errOut, err := d.run(ctx, "inspect", "-f", "{{.Id}} {{.State.Status}}", "sandbox-"+sandboxID)
+	if err != nil && strings.Contains(errOut, "No such") {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, errors.New(strings.TrimSpace(errOut))
+	}
+	id, state, _ := strings.Cut(strings.TrimSpace(out), " ")
+	return id, state, true, nil
+}
+
 var _ Runtime = (*DockerCLI)(nil)

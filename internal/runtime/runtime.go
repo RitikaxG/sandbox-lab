@@ -78,4 +78,8 @@ type Runtime interface {
 	Processes(ctx context.Context, runtimeID string) ([]Proc, error)
 	// Delete stops and removes the sandbox. Deleting one that is already gone is not an error.
 	Delete(ctx context.Context, runtimeID string) error
+	// Find looks for the container made for our sandbox ID (it is always named sandbox-<id>). L2's repair after a
+	// restart uses it: a record says pending, does its container exist? found is false if there is none; state is
+	// the runtime's own word for it (Docker: created, running, exited, ...).
+	Find(ctx context.Context, sandboxID string) (runtimeID, state string, found bool, err error)
 }

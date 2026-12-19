@@ -385,6 +385,22 @@ func (d *Docker) Delete(ctx context.Context, runtimeID string) error {
 	return err
 }
 
+func (d *Docker) Find(ctx context.Context, sandboxID string) (string, string, bool, error) {
+	// GET /containers/sandbox-<id>/json
+	name := "sandbox-" + sandboxID
+	start := time.Now()
+	info, err := d.cli.ContainerInspect(ctx, name)
+	if errdefs.IsNotFound(err) {
+		call("inspect "+name+" (none)", start, nil)
+		return "", "", false, nil
+	}
+	call("inspect "+name, start, err)
+	if err != nil {
+		return "", "", false, err
+	}
+	return info.ID, info.State.Status, true, nil
+}
+
 func short(id string) string {
 	if len(id) > 12 {
 		return id[:12]
