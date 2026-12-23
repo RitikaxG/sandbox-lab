@@ -120,3 +120,36 @@ away, and it can't say what happened in that time.
 
 Rerun: `kubectl -n agent-sandbox-system scale deploy agent-sandbox-controller --replicas=0`, delete the Pod, watch
 `kubectl get sandbox,pods`, then scale back to 1.
+
+## Wed 2026-12-23 · agent-sandbox: when something with the name a `Sandbox` needs already exists, does the controller take it over, refuse, or get stuck?
+
+Setup: kind, Kubernetes v1.34.0, agent-sandbox main `8aa38cbe` (includes #2759). OBSERVED unless marked. Run as break test E2
+(notes: `scratch/2026-12-23-agent-sandbox-e2-name-taken/notes.md`).
+
+- **It refuses, unless the object is marked as meant for it.** A disk (PVC) or Service with the right name but no owner is adopted only if
+  it carries `agents.x-k8s.io/adoptable=true` or the tracking label with this `Sandbox`'s name hash. A disk kept for a *different*
+  `Sandbox` (`whenDeleted: Retain`) is always refused. The name alone is never proof (code comment: "PVC names can collide across
+  Sandboxes").
+- **Refusing the disk does not stop the Pod from mounting it.** The controller records the PVC refusal, then creates the Pod anyway, and
+  the Pod names the disk by name. Two `Sandbox`es whose disk names collide (`data` + `x-y` and `data-x` + `y`, both `data-x-y`): `y`'s
+  Pod read the file `x-y` wrote, while `y` said `Ready=False`. Filed as kubernetes-sigs/agent-sandbox#2768 (follow-up deferred in the
+  #2759 review).
+- **Refusing the Service is clean.** The Pod runs, nothing routes to it by name, and `Ready=False` names the Service. Status matches
+  reality.
+- **Recovery waits for a retry, not an event.** After the blocking Service was deleted, `Ready=True` came 315 s later. The controller
+  watches only objects it owns, so deleting an unowned one wakes nothing; the fix came at the next error retry (gaps 82 s, 164 s,
+  328 s: doubling). INFERENCE: cap is controller-runtime's default, about 16.7 min.
+- **Deleting a stuck `Sandbox` is clean.** Gone in under 1 s; the unowned disk stays (owner references decide what is deleted with what).
+- **Missed deadlines are caught (E3).** Controller off across `shutdownTime` with `shutdownPolicy: Delete`: the `Sandbox` survived while
+  it was off, then was deleted 2 s after restart. Expiry compares *now* with `shutdownTime` on every reconcile (level-triggered).
+
+Answer for L2: for duplicates, the controller's guard is "who owns it, or who marked it", never "it has the right name". The gap is that
+one child (the Pod) does not check the guard another child (the PVC) failed. For the lab API: a claim check must gate *every* step that
+uses the claimed thing, not only the step that records it.
+
+Changelog since Dec 16 (20 commits): two touch L2. #2759 keeps retained PVCs safe across controller downgrades (owner and annotation
+unchanged); #2692 documents the `Finished` wait and `shutdownPolicy: Delete`.
+
+Link to Thursday: E2-C is retry with doubling backoff in production, the same shape as Thursday's TypeScript piece.
+
+Rerun: see the bug file for #2768 and `notes.md` in the scratch folder above.
